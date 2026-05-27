@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>fsociety_workstation // node_00x7F</title>
+    <style>
+        :root {
+            --bg-deep: #0a0a0a;
+            --bg-panel: #0d0d0d;
+            --bg-terminal: #0b0b0b;
+            --green-mono: #33ff33;
+            --green-dim: #1a7a1a;
+            --green-dark: #0f3f0f;
+            --red-warn: #cc3333;
+            --red-dim: #5a1a1a;
+            --amber: #ccaa33;
+            --text-dim: #666666;
+            --text-mid: #888888;
+            --border-subtle: #1a1a1a;
+            --border-active: #1f3f1f;
+            --scanline-opacity: 0.03;
+            --grain-opacity: 0.04;
+            --glitch-duration: 8s;
+            --font-mono: 'Courier New', 'Liberation Mono', 'DejaVu Sans Mono', monospace;
+            --font-system: 'SF Mono', 'Fira Code', 'Courier New', monospace;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        @font-face {
+            font-family: 'TerminalFont';
+            src: local('Courier New');
+        }
+
+        body {
+            background: #050505;
+            color: var(--green-mono);
+            font-family: var(--font-mono);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            user-select: none;
+            -webkit-user-select: none;
+            cursor: default;
+            position: relative;
+        }
+
+        /* === SCANLINE OVERLAY === */
+        .scanlines {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 9999;
+            background: repeating-linear-gradient(0deg,
+                    transparent,
+                    transparent 2px,
+                    rgba(0, 0, 0, 0.03) 2px,
+                    rgba(0, 0, 0, 0.03) 4px);
+        }
+
+        /* === CRT FLICKER === */
+        .crt-flicker {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 9998;
+            background: transparent;
+            animation: crtFlicker 0.15s infinite;
+            opacity: 0.015;
+        }
+
+        @keyframes crtFlicker {
+            0%,
+            100% {
+                background: transparent;
+            }
+            50% {
+                background: rgba(255, 255, 255, 0.008);
+            }
+            25% {
+                background: rgba(0, 0, 0, 0.02);
+            }
+            75% {
+                background: rgba(0, 0, 0, 0.01);
+            }
+        }
+
+        /* === GRAIN OVERLAY === */
+        .grain-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 9997;
+            opacity: var(--grain-opacity);
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E");
+            background-size: 200px 200px;
+        }
+
+        /* === VIGNETTE === */
+        .vignette {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 9996;
+            background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.7) 100%);
+        }
+
+        /* === BOOT SCREEN === */
+        #boot-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000000;
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            font-family: var(--font-mono);
+            color: var(--green-mono);
+            transition: opacity 1.2s ease-out;
+        }
+        #boot-screen.fade-out {
+            opacity: 0;
+            pointer-events: none;
+        }
+        #boot-screen.hidden {
+            display: none;
+        }
+        #boot-content {
+            text-align: left;
+            font-size: 13px;
+            line-height: 1.6;
+            white-space: pre;
+            max-width: 700px;
+            padding: 40px;
+            letter-spacing: 1px;
+        }
+        #boot-progress {
+            width: 300px;
+            height: 2px;
+            background: #111;
+            margin-top: 30px;
+            position: relative;
+            overflow: hidden;
+        }
+        #boot-progress-bar {
+            height: 100%;
+            background: var(--green-mono);
+            width: 0%;
+            transition: width 0.3s;
+            box-shadow: 0 0 10px var(--green-mono);
+        }
+        .boot-blink {
+            animation: blink 1s step-end infinite;
+        }
+        @keyframes blink {
+            0%,
+            100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0;
+            }
+        }
+
+        /* === MAIN WORKSPACE === */
+        #workspace {
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+            opacity: 0;
+            transition: opacity 2s ease-in;
+            position: relative;
+            z-index: 1;
+        }
+        #workspace.active {
+            opacity: 1;
+        }
+
+        /* === LEFT SIDEBAR === */
+        #sidebar-left {
+            width: 260px;
+            min-width: 260px;
+            background: var(--bg-panel);
+            border-right: 1px solid var(--border-subtle);
+            display: flex;
+            flex-direction: column;
+            font-size: 11px;
+            position: relative;
+            z-index: 2;
+        }
+        .sidebar-header {
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--border-subtle);
+            font-weight: bold;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            font-size: 10px;
+            color: var(--text-dim);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .sidebar-header .dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--red-warn);
+            box-shadow: 0 0 6px var(--red-warn);
+            animation: dotPulse 2s infinite;
+        }
+        @keyframes dotPulse {
+            0%,
+            100% {
+                opacity: 1;
+                box-shadow: 0 0 6px var(--red-warn);
+            }
+            50% {
+                opacity: 0.3;
+                box-shadow: 0 0 12px var(--red-warn);
+            }
+        }
+        .sidebar-section {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border-subtle);
+            flex: 1;
+            overflow-y: auto;
+            font-size: 10px;
+            line-height: 1.7;
+        }
+        .sidebar-section .label {
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            font-size: 9px;
+            margin-bottom: 6px;
+        }
+        .sidebar-section .value {
+            color: var(--green-mono);
+            font-size: 11px;
+        }
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 3px 0;
+        }
+        .stat-row .key {
+            color: var(--text-mid);
+        }
+        .stat-row .val {
+            color: var(--green-dim);
+        }
+        .mini-graph {
+            width: 100%;
+            height: 40px;
+            background: #0a0a0a;
+            margin-top: 6px;
+            border: 1px solid var(--border-subtle);
+            position: relative;
+            overflow: hidden;
+        }
+        .mini-graph canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* === MAIN CENTER === */
+        #main-center {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-terminal);
+            position: relative;
+            z-index: 1;
+        }
+
+        /* === TAB BAR === */
+        #tab-bar {
+            display: flex;
+            background: #0f0f0f;
+            border-bottom: 1px solid var(--border-subtle);
+            height: 34px;
+            align-items: flex-end;
+            padding: 0 8px;
+            gap: 2px;
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        #tab-bar::-webkit-scrollbar {
+            display: none;
+        }
+        .tab {
+            padding: 7px 16px;
+            font-size: 11px;
+            cursor: pointer;
+            border: 1px solid transparent;
+            border-bottom: none;
+            background: #0c0c0c;
+            color: var(--text-dim);
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+            transition: all 0.2s;
+            position: relative;
+            font-family: var(--font-mono);
+        }
+        .tab:hover {
+            color: var(--green-dim);
+            background: #111;
+        }
+        .tab.active {
+            color: var(--green-mono);
+            background: var(--bg-terminal);
+            border-color: var(--border-active);
+            border-bottom: 2px solid var(--green-dark);
+            font-weight: bold;
+        }
+        .tab .close-tab {
+            margin-left: 8px;
+            opacity: 0.4;
+            cursor: pointer;
+            font-size: 10px;
+        }
+        .tab .close-tab:hover {
+            opacity: 1;
+            color: var(--red-warn);
+        }
+        #add-tab-btn {
+            padding: 7px 12px;
+            font-size: 14px;
+            cursor: pointer;
+            background: transparent;
+            color: var(--text-dim);
+            border: none;
+            font-family: var(--font-mono);
+            transition: color 0.2s;
+        }
+        #add-tab-btn:hover {
+            color: var(--green-mono);
+        }
+
+        /* === TERMINAL CONTAINER === */
+        #terminal-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 20px;
+            font-family: var(--font-mono);
+            font-size: 13px;
+            line-height: 1.55;
+            position: relative;
+            background: var(--bg-terminal);
+            scroll-behavior: smooth;
+            letter-spacing: 0.3px;
+        }
+        #terminal-container::-webkit-scrollbar {
+            width: 4px;
+        }
+        #terminal-container::-webkit-scrollbar-track {
+            background: #0a0a0a;
+        }
+        #terminal-container::-webkit-scrollbar-thumb {
+            background: #1a1a1a;
+            border-radius: 2px;
+        }
+        .terminal-line {
+            white-space: pre-wrap;
+            word-break: break-all;
+            margin: 0;
+            padding: 0;
+            animation: fadeInLine 0.15s ease-out;
+        }
+        @keyframes fadeInLine {
+            from {
+                opacity: 0;
+                transform: translateY(2px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .terminal-output {
+            color: var(--green-dim);
+            white-space: pre-wrap;
+            word-break: break-all;
+            margin: 2px 0;
+            animation: fadeInLine 0.2s ease-out;
+        }
+        .terminal-error {
+            color: var(--red-warn);
+        }
+        .terminal-highlight {
+            color: var(--amber);
+        }
+        .terminal-prompt {
+            color: var(--green-mono);
+            font-weight: bold;
+        }
+        .terminal-user {
+            color: #33aa33;
+        }
+        .terminal-host {
+            color: #888;
+        }
+        #input-line {
+            display: flex;
+            align-items: center;
+            margin-top: 2px;
+        }
+        #input-prompt {
+            color: var(--green-mono);
+            font-weight: bold;
+            white-space: nowrap;
+            font-size: 13px;
+        }
+        #terminal-input {
+            background: transparent;
+            border: none;
+            color: var(--green-mono);
+            font-family: var(--font-mono);
+            font-size: 13px;
+            outline: none;
+            flex: 1;
+            caret-color: var(--green-mono);
+            letter-spacing: 0.3px;
+            min-width: 50px;
+        }
+        #terminal-input::placeholder {
+            color: #1a3a1a;
+        }
+        .cursor-blink {
+            display: inline-block;
+            width: 8px;
+            height: 15px;
+            background: var(--green-mono);
+            animation: cursorBlink 1s step-end infinite;
+            vertical-align: middle;
+            margin-left: 1px;
+        }
+        @keyframes cursorBlink {
+            0%,
+            100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0;
+            }
+        }
+
+        /* === RIGHT SIDEBAR === */
+        #sidebar-right {
+            width: 280px;
+            min-width: 280px;
+            background: var(--bg-panel);
+            border-left: 1px solid var(--border-subtle);
+            display: flex;
+            flex-direction: column;
+            font-size: 10px;
+            position: relative;
+            z-index: 2;
+        }
+        #sidebar-right .sidebar-section {
+            font-size: 10px;
+            line-height: 1.6;
+        }
+        .log-entry {
+            color: var(--text-mid);
+            margin: 2px 0;
+            font-size: 9px;
+            border-left: 2px solid transparent;
+            padding-left: 8px;
+            animation: fadeInLine 0.3s ease-out;
+        }
+        .log-entry.warn {
+            border-left-color: var(--amber);
+            color: var(--amber);
+        }
+        .log-entry.info {
+            border-left-color: var(--green-dim);
+            color: var(--green-dim);
+        }
+        .log-entry.alert {
+            border-left-color: var(--red-warn);
+            color: var(--red-warn);
+        }
+        .node-dot {
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+        .node-dot.active {
+            background: var(--green-mono);
+            box-shadow: 0 0 8px var(--green-mono);
+        }
+        .node-dot.idle {
+            background: #444;
+        }
+        .node-dot.warning {
+            background: var(--amber);
+            box-shadow: 0 0 6px var(--amber);
+        }
+
+        /* === BOTTOM STATUS BAR === */
+        #status-bar {
+            height: 28px;
+            background: #0c0c0c;
+            border-top: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            padding: 0 16px;
+            font-size: 10px;
+            color: var(--text-dim);
+            gap: 20px;
+            letter-spacing: 0.5px;
+            z-index: 3;
+        }
+        #status-bar span {
+            white-space: nowrap;
+        }
+        #status-bar .status-active {
+            color: var(--green-dim);
+        }
+        #status-clock {
+            margin-left: auto;
+            color: var(--text-mid);
+        }
+
+        /* === RESPONSIVE === */
+        @media (max-width: 1024px) {
+            #sidebar-left {
+                width: 200px;
+                min-width: 200px;
+                font-size: 9px;
+            }
+            #sidebar-right {
+                width: 220px;
+                min-width: 220px;
+                font-size: 9px;
+            }
+            #terminal-container {
+                font-size: 11px;
+            }
+            .tab {
+                font-size: 9px;
+                padding: 6px 10px;
+            }
+        }
+        @media (max-width: 768px) {
+            #sidebar-left,
+            #sidebar-right {
+                display: none;
+            }
+            #terminal-container {
+                font-size: 11px;
+                padding: 10px 12px;
+            }
+            #tab-bar {
+                height: 28px;
+            }
+            .tab {
+                font-size: 9px;
+                padding: 4px 8px;
+            }
+            #status-bar {
+                font-size: 8px;
+                gap: 10px;
+                padding: 0 8px;
+            }
+        }
+        @media (max-width: 480px) {
+            #terminal-container {
+                font-size: 10px;
+                padding: 8px;
+            }
+            .tab {
+                font-size: 8px;
+                padding: 3px 6px;
+            }
+            #status-bar {
+                font-size: 7px;
+                gap: 5px;
+            }
+        }
+
+        /* === GLITCH EFFECT OCCASIONAL === */
+        .glitch-flash {
+            animation: glitchFlash 0.2s ease-out;
+        }
+        @keyframes glitchFlash {
+            0% {
+                filter: brightness(2) saturate(0);
+                transform: translateX(-3px);
+            }
+            20% {
+                filter: brightness(1) saturate(0);
+                transform: translateX(3px);
+            }
+            40% {
+                filter: brightness(1.5);
+                transform: translateX(-1px);
+            }
+            100% {
+                filter: none;
+                transform: translateX(0);
+            }
+        }
+
+        /* === AMBIENT RED GLOW PULSE === */
+        .ambient-warn {
+            position: fixed;
+            top: 0;
+            right: 0;
+            width: 300px;
+            height: 300px;
+            pointer-events: none;
+            z-index: 0;
+            background: radial-gradient(circle at top right, rgba(180, 30, 30, 0.04), transparent 70%);
+            animation: ambientPulse 4s ease-in-out infinite;
+        }
+        @keyframes ambientPulse {
+            0%,
+            100% {
+                opacity: 0.5;
+            }
+            50% {
+                opacity: 0.8;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- AMBIENT EFFECTS -->
+    <div class="scanlines"></div>
+    <div class="crt-flicker"></div>
+    <div class="grain-overlay"></div>
+    <div class="vignette"></div>
+    <div class="ambient-warn"></div>
+
+    <!-- BOOT SCREEN -->
+    <div id="boot-screen">
+        <div id="boot-content"></div>
+        <div id="boot-progress"><div id="boot-progress-bar"></div></div>
+    </div>
+
+    <!-- MAIN WORKSPACE -->
+    <div id="workspace">
+        <!-- LEFT SIDEBAR -->
+        <div id="sidebar-left">
+            <div class="sidebar-header">
+                <span class="dot"></span> SYS_MONITOR
+            </div>
+            <div class="sidebar-section">
+                <div class="label">● System Status</div>
+                <div class="stat-row"><span class="key">UPTIME</span><span class="val" id="sys-uptime">127:33:42</span></div>
+                <div class="stat-row"><span class="key">LOAD AVG</span><span class="val" id="sys-load">0.47 0.33 0.21</span></div>
+                <div class="stat-row"><span class="key">CPU</span><span class="val" id="sys-cpu">23%</span></div>
+                <div class="stat-row"><span class="key">MEM</span><span class="val" id="sys-mem">1.2G / 3.8G</span></div>
+                <div class="stat-row"><span class="key">DISK</span><span class="val" id="sys-disk">47% used</span></div>
+                <div class="stat-row"><span class="key">NET IN</span><span class="val" id="sys-net-in">1.4 MB/s</span></div>
+                <div class="stat-row"><span class="key">NET OUT</span><span class="val" id="sys-net-out">0.8 MB/s</span></div>
+                <div class="mini-graph" id="cpu-graph"><canvas id="cpu-canvas"></canvas></div>
+                <div style="font-size:8px;color:var(--text-dim);margin-top:2px;">CPU HISTORY (60s)</div>
+            </div>
+            <div class="sidebar-section">
+                <div class="label">● Active Processes</div>
+                <div id="proc-list">
+                    <div class="stat-row"><span class="key">[1] sshd</span><span class="val">RUNNING</span></div>
+                    <div class="stat-row"><span class="key">[2] nginx</span><span class="val">RUNNING</span></div>
+                    <div class="stat-row"><span class="key">[3] tor</span><span class="val">ACTIVE</span></div>
+                    <div class="stat-row"><span class="key">[4] journald</span><span class="val">RUNNING</span></div>
+                </div>
+            </div>
+            <div class="sidebar-section">
+                <div class="label">● Threat Analysis</div>
+                <div style="color:var(--amber);font-size:9px;">⚠ Port scan detected — 192.168.1.47</div>
+                <div style="color:var(--green-dim);font-size:9px;">✓ Firewall active — 0 intrusions</div>
+                <div style="color:var(--text-dim);font-size:9px;">○ IDS: monitoring 12 vectors</div>
+            </div>
+        </div>
+
+        <!-- MAIN CENTER -->
+        <div id="main-center">
+            <div id="tab-bar">
+                <div class="tab active" data-tab="0">term_0 [ssh]</div>
+                <div class="tab" data-tab="1">term_1 [monitor]</div>
+                <div class="tab" data-tab="2">term_2 [logs]</div>
+                <button id="add-tab-btn" title="New Terminal">+</button>
+            </div>
+            <div id="terminal-container"></div>
+        </div>
+
+        <!-- RIGHT SIDEBAR -->
+        <div id="sidebar-right">
+            <div class="sidebar-header">
+                █ NETWORK_MAP
+            </div>
+            <div class="sidebar-section" style="max-height:180px;overflow-y:auto;">
+                <div class="label">● Node Connections</div>
+                <div id="node-list">
+                    <div><span class="node-dot active"></span> 10.0.0.1 — GATEWAY</div>
+                    <div><span class="node-dot active"></span> 10.0.0.12 — DB_SRV</div>
+                    <div><span class="node-dot idle"></span> 10.0.0.7 — WEB_NODE</div>
+                    <div><span class="node-dot warning"></span> 192.168.1.47 — UNKNOWN</div>
+                    <div><span class="node-dot active"></span> 10.0.0.3 — TOR_EXIT</div>
+                    <div><span class="node-dot idle"></span> 10.0.0.22 — CACHE</div>
+                </div>
+            </div>
+            <div class="sidebar-section" style="max-height:200px;overflow-y:auto;">
+                <div class="label">● Realtime Logs</div>
+                <div id="realtime-logs">
+                    <div class="log-entry info">[OK] sshd: accepted key</div>
+                    <div class="log-entry info">[OK] cron: job executed</div>
+                    <div class="log-entry warn">[WARN] netstat: unusual traffic</div>
+                    <div class="log-entry info">[OK] systemd: service restarted</div>
+                </div>
+            </div>
+            <div class="sidebar-section">
+                <div class="label">● Encrypted Notes</div>
+                <div id="notes-display" style="color:var(--green-dim);font-size:9px;font-style:italic;">
+                    > Meeting point: Grand Central<br>
+                    > Key: 0x7F3A9B<br>
+                    > Signal: radio 87.9 MHz<br>
+                    > Backup: dead drop #4
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTTOM STATUS BAR -->
+    <div id="status-bar">
+        <span>NODE: <span class="status-active">fsociety_07F</span></span>
+        <span>|</span>
+        <span>SESSION: <span class="status-active">ELLIOT_ALDERSON</span></span>
+        <span>|</span>
+        <span>ENCRYPT: <span class="status-active">AES-256-GCM</span></span>
+        <span>|</span>
+        <span>TOR: <span class="status-active">ACTIVE</span></span>
+        <span id="status-clock">--:--:--</span>
+    </div>
+
+    <script>
+        (function() {
+            // ============ BOOT SEQUENCE ============
+            const bootScreen = document.getElementById('boot-screen');
+            const bootContent = document.getElementById('boot-content');
+            const bootProgressBar = document.getElementById('boot-progress-bar');
+            const workspace = document.getElementById('workspace');
+            const terminalContainer = document.getElementById('terminal-container');
+            const terminalInput = document.getElementById('terminal-input');
+            const statusClock = document.getElementById('status-clock');
+            const realtimeLogs = document.getElementById('realtime-logs');
+            const tabBar = document.getElementById('tab-bar');
+            const addTabBtn = document.getElementById('add-tab-btn');
+            const cpuCanvas = document.getElementById('cpu-canvas');
+            const cpuGraphContainer = document.getElementById('cpu-graph');
+
+            const bootLines = [
+                "[ BIOS ] Initializing system... OK",
+                "[ KERNEL ] Loading Linux 5.15.0-91-generic... OK",
+                "[ INIT ] Systemd 245.4-4ubuntu3 running in system mode",
+                "[ DISK ] Checking /dev/sda2... clean",
+                "[ NET ] Configuring network interfaces... OK",
+                "[ TOR ] Starting Tor daemon... OK",
+                "[ SSH ] Generating host keys... DONE",
+                "[ FIREWALL ] iptables rules loaded... 47 rules",
+                "[ ENCRYPT ] LUKS volume unlocked... OK",
+                "[ IDS ] Intrusion detection system... ACTIVE",
+                "",
+                "fsociety_workstation v3.7.1",
+                "Kernel: 5.15.0-91-generic | Arch: x86_64",
+                "Hostname: fsociety-node-07F",
+                "User: elliot",
+                "",
+                ">>> Secure boot complete <<<",
+                ">>> All systems nominal <<<",
+                "",
+                "Press any key or wait... _"
+            ];
+
+            let bootIndex = 0;
+            let bootCharIndex = 0;
+            let currentBootLine = '';
+
+            function typeBootLine() {
+                if (bootIndex >= bootLines.length) {
+                    // Start progress bar
+                    let progress = 0;
+                    const progressInterval = setInterval(() => {
+                        progress += Math.random() * 15;
+                        if (progress >= 100) {
+                            progress = 100;
+                            clearInterval(progressInterval);
+                            bootProgressBar.style.width = '100%';
+                            setTimeout(() => {
+                                bootScreen.classList.add('fade-out');
+                                workspace.classList.add('active');
+                                setTimeout(() => {
+                                    bootScreen.classList.add('hidden');
+                                    initializeTerminal();
+                                    terminalInput.focus();
+                                }, 1200);
+                            }, 400);
+                        }
+                        bootProgressBar.style.width = progress + '%';
+                    }, 150);
+                    return;
+                }
+
+                const line = bootLines[bootIndex];
+                if (bootCharIndex < line.length) {
+                    currentBootLine += line[bootCharIndex];
+                    bootContent.textContent = currentBootLine;
+                    bootCharIndex++;
+                    const delay = Math.random() * 15 + 5;
+                    setTimeout(typeBootLine, delay);
+                } else {
+                    currentBootLine += '\n';
+                    bootContent.textContent = currentBootLine;
+                    bootIndex++;
+                    bootCharIndex = 0;
+                    setTimeout(typeBootLine, 40);
+                }
+            }
+
+            // Start boot sequence
+            setTimeout(typeBootLine, 300);
+
+            // Skip boot on click
+            bootScreen.addEventListener('click', () => {
+                bootProgressBar.style.width = '100%';
+                bootScreen.classList.add('fade-out');
+                workspace.classList.add('active');
+                setTimeout(() => {
+                    bootScreen.classList.add('hidden');
+                    initializeTerminal();
+                    terminalInput.focus();
+                }, 800);
+            });
+
+            // ============ TERMINAL SYSTEM ============
+            const terminals = {};
+            let activeTabId = '0';
+            let tabCounter = 1;
+            const commandHistory = [];
+            let historyIndex = -1;
+
+            function getActiveTerminal() {
+                if (!terminals[activeTabId]) {
+                    terminals[activeTabId] = {
+                        output: [],
+                        history: [],
+                        cwd: '/home/elliot',
+                        hostname: 'fsociety-node-07F',
+                        user: 'elliot',
+                    };
+                }
+                return terminals[activeTabId];
+            }
+
+            function renderAllOutput() {
+                const term = getActiveTerminal();
+                let html = '';
+                term.output.forEach(line => {
+                    html += line + '\n';
+                });
+                html +=
+                    '<div id="input-line"><span id="input-prompt">' +
+                    escapeHTML(getPrompt()) +
+                    ' </span><span class="cursor-blink" id="cursor-span"></span></div>';
+                terminalContainer.innerHTML = html;
+
+                // Re-bind input
+                const newInput = document.createElement('input');
+                newInput.id = 'terminal-input';
+                newInput.type = 'text';
+                newInput.autocomplete = 'off';
+                newInput.spellcheck = false;
+                newInput.setAttribute('autofocus', '');
+                const inputLine = document.getElementById('input-line');
+                if (inputLine) {
+                    const cursorSpan = document.getElementById('cursor-span');
+                    if (cursorSpan) {
+                        cursorSpan.parentNode.insertBefore(newInput, cursorSpan);
+                        cursorSpan.remove();
+                    }
+                }
+                bindInputEvents(newInput);
+                newInput.focus();
+                terminalContainer.scrollTop = terminalContainer.scrollHeight;
+            }
+
+            function getPrompt() {
+                const term = getActiveTerminal();
+                return term.user + '@' + term.hostname + ':' + term.cwd + '$';
+            }
+
+            function escapeHTML(str) {
+                const div = document.createElement('div');
+                div.textContent = str;
+                return div.innerHTML;
+            }
+
+            function addOutput(text, className = 'terminal-output') {
+                const term = getActiveTerminal();
+                const escaped = escapeHTML(text);
+                term.output.push('<span class="' + className + '">' + escaped + '</span>');
+            }
+
+            function addLine(text, className = 'terminal-line') {
+                const term = getActiveTerminal();
+                term.output.push('<span class="' + className + '">' + escapeHTML(text) + '</span>');
+            }
+
+            function bindInputEvents(inputEl) {
+                inputEl.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        const cmd = inputEl.value.trim();
+                        const term = getActiveTerminal();
+                        term.output.push(
+                            '<span class="terminal-line"><span class="terminal-prompt">' +
+                            escapeHTML(getPrompt()) + '</span> ' + escapeHTML(cmd) + '</span>'
+                        );
+                        if (cmd.length > 0) {
+                            term.history.push(cmd);
+                            commandHistory.length = 0;
+                            commandHistory.push(...term.history);
+                            historyIndex = commandHistory.length;
+                        }
+                        inputEl.value = '';
+                        processCommand(cmd);
+                        renderAllOutput();
+                        terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        if (commandHistory.length > 0) {
+                            if (historyIndex > 0) historyIndex--;
+                            inputEl.value = commandHistory[historyIndex] || '';
+                        }
+                    } else if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        if (historyIndex < commandHistory.length - 1) {
+                            historyIndex++;
+                            inputEl.value = commandHistory[historyIndex] || '';
+                        } else {
+                            historyIndex = commandHistory.length;
+                            inputEl.value = '';
+                        }
+                    } else if (e.key === 'Tab') {
+                        e.preventDefault();
+                        const val = inputEl.value;
+                        const suggestions = autocompleteCommand(val);
+                        if (suggestions.length === 1) {
+                            inputEl.value = suggestions[0];
+                        } else if (suggestions.length > 1) {
+                            addOutput('Did you mean: ' + suggestions.join(', '), 'terminal-output');
+                            renderAllOutput();
+                            terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                            const newInput = document.getElementById('terminal-input');
+                            if (newInput) {
+                                newInput.value = val;
+                                newInput.focus();
+                            }
+                        }
+                    } else if (e.key === 'l' && e.ctrlKey) {
+                        e.preventDefault();
+                        const term = getActiveTerminal();
+                        term.output = [];
+                        renderAllOutput();
+                        terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                    }
+                });
+
+                inputEl.addEventListener('input', function() {
+                    // Keep focus handling smooth
+                });
+
+                // Click anywhere in terminal to focus input
+                terminalContainer.addEventListener('click', function(e) {
+                    const inp = document.getElementById('terminal-input');
+                    if (inp && e.target !== inp) {
+                        inp.focus();
+                    }
+                });
+            }
+
+            function autocompleteCommand(partial) {
+                const allCommands = [
+                    'scan', 'trace', 'inspect', 'monitor', 'analyze', 'grep', 'ssh',
+                    'ping', 'systemctl', 'whoami', 'netstat', 'journalctl', 'help',
+                    'clear', 'ls', 'cd', 'cat', 'pwd', 'ps', 'top', 'ifconfig',
+                    'nmap', 'tcpdump', 'iptables', 'crontab', 'df', 'du', 'kill',
+                    'killall', 'service', 'chmod', 'chown', 'tail', 'head', 'echo',
+                    'export', 'uname', 'hostname', 'date', 'cal', 'wget', 'curl',
+                    'openssl', 'gpg', 'tar', 'zip', 'unzip', 'git', 'make', 'gcc',
+                    'python3', 'node', 'ruby', 'perl', 'awk', 'sed', 'sort', 'uniq',
+                    'wc', 'find', 'locate', 'which', 'whereis', 'file', 'stat',
+                    'encrypt', 'decrypt', 'hash', 'verify', 'connect', 'disconnect',
+                    'tracepath', 'dig', 'nslookup', 'route', 'arp', 'ethtool',
+                ];
+                const matches = allCommands.filter(c => c.startsWith(partial.toLowerCase()));
+                return matches.length > 0 ? matches : [partial];
+            }
+
+            function processCommand(cmd) {
+                const term = getActiveTerminal();
+                const args = cmd.split(/\s+/);
+                const mainCmd = args[0].toLowerCase();
+
+                switch (mainCmd) {
+                    case 'help':
+                        addOutput('═'.repeat(50), 'terminal-output');
+                        addOutput('  fsociety_workstation — Available Commands', 'terminal-highlight');
+                        addOutput('═'.repeat(50), 'terminal-output');
+                        addOutput('  scan <target>      — Simulate network scan', 'terminal-output');
+                        addOutput('  trace <host>       — Trace route to host', 'terminal-output');
+                        addOutput('  inspect <file>     — Inspect file metadata', 'terminal-output');
+                        addOutput('  monitor            — Toggle system monitor', 'terminal-output');
+                        addOutput('  analyze <target>   — Run threat analysis', 'terminal-output');
+                        addOutput('  grep <pattern>     — Search in dummy logs', 'terminal-output');
+                        addOutput('  ssh <user@host>    — Simulate SSH connection', 'terminal-output');
+                        addOutput('  ping <host>        — Ping a host (simulated)', 'terminal-output');
+                        addOutput('  systemctl <cmd>    — Control services', 'terminal-output');
+                        addOutput('  whoami             — Display current user', 'terminal-output');
+                        addOutput('  netstat            — Network statistics', 'terminal-output');
+                        addOutput('  journalctl         — View system journal', 'terminal-output');
+                        addOutput('  ls | cd | cat | pwd — File navigation', 'terminal-output');
+                        addOutput('  encrypt <data>     — Simulate encryption', 'terminal-output');
+                        addOutput('  clear              — Clear terminal', 'terminal-output');
+                        addOutput('  help               — Show this message', 'terminal-output');
+                        addOutput('═'.repeat(50), 'terminal-output');
+                        break;
+
+                    case 'whoami':
+                        addOutput(term.user, 'terminal-output');
+                        addOutput('uid=1000(' + term.user + ') gid=1000 groups=1000,27(sudo),999(tor)', 'terminal-output');
+                        break;
+
+                    case 'pwd':
+                        addOutput(term.cwd, 'terminal-output');
+                        break;
+
+                    case 'ls':
+                        const targetDir = args[1] || term.cwd;
+                        const fileList = simulateLS(targetDir);
+                        if (fileList.error) {
+                            addOutput('ls: cannot access \'' + args[1] + '\': No such file or directory',
+                                'terminal-error');
+                        } else {
+                            addOutput(fileList.files.join('  '), 'terminal-output');
+                            if (fileList.hidden)
+                                addOutput('[hidden: ' + fileList.hidden + ']', 'terminal-dim');
+                        }
+                        break;
+
+                    case 'cd':
+                        if (!args[1] || args[1] === '~') {
+                            term.cwd = '/home/elliot';
+                        } else if (args[1] === '..') {
+                            const parts = term.cwd.split('/').filter(Boolean);
+                            parts.pop();
+                            term.cwd = '/' + parts.join('/') || '/';
+                        } else if (args[1].startsWith('/')) {
+                            term.cwd = args[1];
+                        } else {
+                            term.cwd = term.cwd.replace(/\/$/, '') + '/' + args[1];
+                        }
+                        addOutput('', 'terminal-output');
+                        break;
+
+                    case 'cat':
+                        if (!args[1]) {
+                            addOutput('cat: missing operand', 'terminal-error');
+                        } else {
+                            const content = simulateCat(args[1]);
+                            if (content.error) {
+                                addOutput('cat: ' + args[1] + ': No such file', 'terminal-error');
+                            } else {
+                                addOutput(content.text, 'terminal-output');
+                            }
+                        }
+                        break;
+
+                    case 'scan':
+                        const scanTarget = args[1] || '192.168.1.0/24';
+                        addOutput('[*] Initializing scan on ' + scanTarget + '...', 'terminal-highlight');
+                        addOutput('[*] TTL=64 | OS: Linux 5.15 | Open ports:', 'terminal-output');
+                        setTimeout(() => {
+                            addOutput('  22/tcp   OPEN   SSH', 'terminal-output');
+                            addOutput('  80/tcp   OPEN   HTTP', 'terminal-output');
+                            addOutput('  443/tcp  OPEN   HTTPS', 'terminal-output');
+                            addOutput('  3306/tcp CLOSED MySQL', 'terminal-output');
+                            addOutput('  8080/tcp OPEN   Proxy', 'terminal-output');
+                            addOutput('[*] Scan complete — 4 ports found', 'terminal-highlight');
+                            renderAllOutput();
+                            terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                        }, 600);
+                        break;
+
+                    case 'trace':
+                        const traceHost = args[1] || '8.8.8.8';
+                        addOutput('traceroute to ' + traceHost + ', 30 hops max:', 'terminal-output');
+                        const hops = [
+                            '1  10.0.0.1 (GATEWAY)  0.8ms',
+                            '2  192.168.1.1  1.2ms',
+                            '3  * * * (firewall)',
+                            '4  10.23.45.6  12.4ms',
+                            '5  203.0.113.1  28.7ms',
+                            '6  ' + traceHost + '  45.2ms — DESTINATION REACHED',
+                        ];
+                        hops.forEach((h, i) => {
+                            setTimeout(() => {
+                                addOutput(h, 'terminal-output');
+                                renderAllOutput();
+                                terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                            }, i * 200);
+                        });
+                        break;
+
+                    case 'ping':
+                        const pingHost = args[1] || '10.0.0.1';
+                        addOutput('PING ' + pingHost + ' 56(84) bytes of data.', 'terminal-output');
+                        let pingCount = 0;
+                        const pingInterval = setInterval(() => {
+                            if (pingCount >= 4) {
+                                clearInterval(pingInterval);
+                                addOutput('--- ' + pingHost + ' ping statistics ---',
+                                    'terminal-output');
+                                addOutput('4 packets transmitted, 4 received, 0% loss',
+                                    'terminal-output');
+                                renderAllOutput();
+                                return;
+                            }
+                            const latency = (Math.random() * 5 + 0.5).toFixed(1);
+                            addOutput('64 bytes from ' + pingHost + ': icmp_seq=' + (pingCount + 1) +
+                                ' ttl=64 time=' + latency + ' ms', 'terminal-output');
+                            pingCount++;
+                            renderAllOutput();
+                            terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                        }, 500);
+                        break;
+
+                    case 'ssh':
+                        const sshTarget = args[1] || 'root@10.0.0.12';
+                        addOutput('[*] Establishing SSH connection to ' + sshTarget + '...',
+                        'terminal-highlight');
+                        setTimeout(() => {
+                            addOutput('[*] Authenticating with ED25519 key...', 'terminal-output');
+                            addOutput('[*] Fingerprint: SHA256:7xK9...3mP2', 'terminal-output');
+                            addOutput('[✓] Connection established — Secure Shell active',
+                                'terminal-output');
+                            addOutput('Last login: ' + new Date().toUTCString(), 'terminal-output');
+                            renderAllOutput();
+                            terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                        }, 400);
+                        break;
+
+                    case 'systemctl':
+                        const svc = args[1] || 'status';
+                        const svcName = args[2] || 'tor';
+                        if (svc === 'status') {
+                            addOutput('● ' + svcName + '.service — Tor anonymity network', 'terminal-output');
+                            addOutput('   Loaded: loaded (/lib/systemd/system/' + svcName +
+                                '.service; enabled)', 'terminal-output');
+                            addOutput('   Active: active (running) since ' + new Date(Date.now() - 127000000)
+                                .toUTCString(), 'terminal-output');
+                            addOutput('   Main PID: 1847 (tor)', 'terminal-output');
+                            addOutput('   Tasks: 3 (limit: 4915)', 'terminal-output');
+                            addOutput('   Memory: 47.3M', 'terminal-output');
+                        } else if (svc === 'restart') {
+                            addOutput('[*] Restarting ' + svcName + '.service...', 'terminal-highlight');
+                            setTimeout(() => {
+                                addOutput('[✓] ' + svcName + '.service restarted successfully',
+                                    'terminal-output');
+                                renderAllOutput();
+                            }, 500);
+                        }
+                        break;
+
+                    case 'netstat':
+                        addOutput('Active Internet connections (servers and established):', 'terminal-output');
+                        addOutput('Proto  Local Address       Foreign Address     State',
+                            'terminal-output');
+                        addOutput('tcp    0.0.0.0:22          0.0.0.0:*           LISTEN', 'terminal-output');
+                        addOutput('tcp    0.0.0.0:443         0.0.0.0:*           LISTEN', 'terminal-output');
+                        addOutput('tcp    10.0.0.7:443        192.168.1.47:58321  ESTABLISHED',
+                            'terminal-output');
+                        addOutput('tcp    10.0.0.7:9050       10.0.0.3:443        ESTABLISHED',
+                            'terminal-output');
+                        addOutput('udp    0.0.0.0:5353        0.0.0.0:*           —', 'terminal-output');
+                        break;
+
+                    case 'journalctl':
+                        addOutput('-- Journal begins at ' + new Date(Date.now() - 86400000 * 7).toUTCString() +
+                            ' --', 'terminal-output');
+                        addOutput('systemd[1]: Starting Tor anonymity network...', 'terminal-output');
+                        addOutput('tor[1847]: Bootstrapped 100%: Done', 'terminal-output');
+                        addOutput('sshd[921]: Accepted publickey for elliot from 10.0.0.5 port 49231',
+                            'terminal-output');
+                        addOutput('systemd[1]: Started Session 47 of user elliot.', 'terminal-output');
+                        break;
+
+                    case 'grep':
+                        const pattern = args[1] || 'error';
+                        addOutput('[searching dummy logs for: "' + pattern + '"]', 'terminal-highlight');
+                        addOutput('syslog.1: error: connection refused on port 3306',
+                        'terminal-output');
+                        addOutput('auth.log: error: authentication failure for root',
+                        'terminal-output');
+                        addOutput('kern.log: error: iptables dropped packet from 192.168.1.99',
+                            'terminal-output');
+                        addOutput('— 3 matches found —', 'terminal-output');
+                        break;
+
+                    case 'analyze':
+                        const analyzeTarget = args[1] || '192.168.1.47';
+                        addOutput('[*] Running threat analysis on ' + analyzeTarget + '...',
+                            'terminal-highlight');
+                        setTimeout(() => {
+                            addOutput('[!] Suspicious activity detected:', 'terminal-error');
+                            addOutput('    — Port scanning behavior', 'terminal-output');
+                            addOutput('    — Multiple failed SSH attempts', 'terminal-output');
+                            addOutput('    — Traffic spike at 03:47 UTC', 'terminal-output');
+                            addOutput('[*] Threat level: MEDIUM', 'terminal-highlight');
+                            addOutput('[*] Recommended: Block IP + increase logging',
+                                'terminal-output');
+                            renderAllOutput();
+                            terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                        }, 700);
+                        break;
+
+                    case 'inspect':
+                        const inspectFile = args[1] || 'encrypted_note.gpg';
+                        addOutput('[*] Inspecting: ' + inspectFile, 'terminal-highlight');
+                        addOutput('  Type: GPG encrypted data', 'terminal-output');
+                        addOutput('  Size: 2.4 KB', 'terminal-output');
+                        addOutput('  Created: ' + new Date(Date.now() - 86400000 * 3).toUTCString(),
+                            'terminal-output');
+                        addOutput('  Modified: ' + new Date(Date.now() - 3600000).toUTCString(),
+                            'terminal-output');
+                        addOutput('  Owner: elliot:elliot (1000:1000)', 'terminal-output');
+                        addOutput('  Permissions: -rw------- (600)', 'terminal-output');
+                        addOutput('  Hash: SHA256=7f3a9b...c4d2', 'terminal-output');
+                        break;
+
+                    case 'monitor':
+                        addOutput('[*] Launching system monitor...', 'terminal-highlight');
+                        addOutput('┌─────────────────────────────┐', 'terminal-output');
+                        addOutput('│ CPU:  ' + (Math.floor(Math.random() * 40) + 10) +
+                            '%  │ MEM:  ' + (Math.random() * 2 + 1).toFixed(1) +
+                            'G  │', 'terminal-output');
+                        addOutput('│ DISK: 47%  │ NET: ▲1.2M ▼0.8M │', 'terminal-output');
+                        addOutput('│ UPTIME: 127h 33m             │', 'terminal-output');
+                        addOutput('└─────────────────────────────┘', 'terminal-output');
+                        break;
+
+                    case 'encrypt':
+                        const encData = args.slice(1).join(' ') || 'sensitive_data';
+                        addOutput('[*] Encrypting with AES-256-GCM...', 'terminal-highlight');
+                        const fakeEnc = btoa(encData).substring(0, 40) + '...';
+                        addOutput('[✓] Encrypted: ' + fakeEnc, 'terminal-output');
+                        addOutput('[✓] Key fingerprint: 7F3A9B2C...', 'terminal-output');
+                        break;
+
+                    case 'clear':
+                        term.output = [];
+                        renderAllOutput();
+                        return;
+
+                    case 'date':
+                        addOutput(new Date().toString(), 'terminal-output');
+                        break;
+
+                    case 'uname':
+                        addOutput('Linux fsociety-node-07F 5.15.0-91-generic #101-Ubuntu SMP ' +
+                            'x86_64 GNU/Linux', 'terminal-output');
+                        break;
+
+                    case 'hostname':
+                        addOutput(term.hostname, 'terminal-output');
+                        break;
+
+                    case 'ps':
+                        addOutput('PID   TTY   TIME     CMD', 'terminal-output');
+                        addOutput('1847  ?     00:12:33 tor', 'terminal-output');
+                        addOutput('921   ?     00:00:14 sshd', 'terminal-output');
+                        addOutput('2341  pts/0 00:00:02 bash', 'terminal-output');
+                        addOutput('2456  pts/0 00:00:00 ps', 'terminal-output');
+                        break;
+
+                    case 'ifconfig':
+                        addOutput('eth0: flags=4163<UP,BROADCAST,RUNNING>  mtu 1500', 'terminal-output');
+                        addOutput('      inet 10.0.0.7  netmask 255.255.255.0', 'terminal-output');
+                        addOutput('      inet6 fe80::a4b3:c2d1  prefixlen 64', 'terminal-output');
+                        addOutput('      RX packets 1293847  TX packets 847291', 'terminal-output');
+                        addOutput('lo:   inet 127.0.0.1  netmask 255.0.0.0', 'terminal-output');
+                        break;
+
+                    case 'nmap':
+                        addOutput('[SIMULATION] Nmap scan report for ' + (args[1] || '10.0.0.12'),
+                            'terminal-output');
+                        addOutput('PORT     STATE  SERVICE', 'terminal-output');
+                        addOutput('22/tcp   open   ssh', 'terminal-output');
+                        addOutput('80/tcp   open   http', 'terminal-output');
+                        addOutput('3306/tcp closed mysql', 'terminal-output');
+                        break;
+
+                    case '':
+                        break;
+
+                    default:
+                        addOutput('bash: ' + mainCmd + ': command not found. Type "help" for available commands.',
+                            'terminal-error');
+                }
+
+                renderAllOutput();
+                terminalContainer.scrollTop = terminalContainer.scrollHeight;
+            }
+
+            function simulateLS(path) {
+                const filesMap = {
+                    '/home/elliot': {
+                        files: ['encrypted_note.gpg', 'signal_plan.txt', 'keys/', 'scripts/', 'logs/',
+                            '.hidden_config', 'README.md'
+                        ],
+                        hidden: '.hidden_config, .ssh/',
+                    },
+                    '/home/elliot/scripts': {
+                        files: ['scan.sh', 'monitor.py', 'backup.sh', 'cleanup.py'],
+                        hidden: '.secret_script',
+                    },
+                    '/home/elliot/logs': {
+                        files: ['syslog.1', 'auth.log', 'kern.log', 'access.log'],
+                        hidden: '',
+                    },
+                    '/home/elliot/keys': {
+                        files: ['id_ed25519.pub', 'id_ed25519', 'authorized_keys'],
+                        hidden: '',
+                    },
+                    '/': {
+                        files: ['bin/', 'boot/', 'dev/', 'etc/', 'home/', 'lib/', 'media/', 'mnt/',
+                            'opt/', 'proc/', 'root/', 'run/', 'sbin/', 'srv/', 'sys/', 'tmp/', 'usr/',
+                            'var/'
+                        ],
+                        hidden: '',
+                    },
+                };
+                const normPath = path.replace(/\/$/, '') || '/';
+                if (filesMap[normPath]) {
+                    return filesMap[normPath];
+                }
+                return { error: true };
+            }
+
+            function simulateCat(file) {
+                const contents = {
+                    'README.md': '# fsociety_workstation\n\nSecure terminal environment.\nAll communications encrypted.\n',
+                    'signal_plan.txt': 'MEETING: Grand Central Terminal\nTIME: 23:47\nSIGNAL: Radio 87.9 MHz\nBACKUP: Dead drop #4, 42nd St.\n',
+                    'encrypted_note.gpg': '-----BEGIN PGP MESSAGE-----\n[ENCRYPTED CONTENT]\njA0ECQMC7xK9...3mP2\n-----END PGP MESSAGE-----\n',
+                    'syslog.1': 'systemd[1]: Starting system...\nsshd[921]: Accepted key\ncron[1123]: Job executed\n',
+                    'auth.log': 'sshd[921]: Accepted publickey for elliot\nsshd[921]: Session opened\n',
+                };
+                const fname = file.split('/').pop();
+                if (contents[fname]) return { text: contents[fname] };
+                return { text: '[binary or empty file]' };
+            }
+
+            function initializeTerminal() {
+                const term = getActiveTerminal();
+                term.output = [];
+                addOutput('╔══════════════════════════════════════════╗', 'terminal-output');
+                addOutput('║   fsociety_workstation v3.7.1           ║', 'terminal-highlight');
+                addOutput('║   Kernel: Linux 5.15.0-91-generic       ║', 'terminal-output');
+                addOutput('║   Host: fsociety-node-07F               ║', 'terminal-output');
+                addOutput('║   User: elliot | UID: 1000              ║', 'terminal-output');
+                addOutput('║   Session: encrypted | Tor: active       ║', 'terminal-output');
+                addOutput('╚══════════════════════════════════════════╝', 'terminal-output');
+                addOutput('', 'terminal-output');
+                addOutput('Type "help" for available commands.', 'terminal-output');
+                addOutput('', 'terminal-output');
+                renderAllOutput();
+            }
+
+            // ============ TAB SYSTEM ============
+            function switchTab(tabId) {
+                activeTabId = tabId;
+                if (!terminals[tabId]) {
+                    terminals[tabId] = {
+                        output: [],
+                        history: [],
+                        cwd: '/home/elliot',
+                        hostname: 'fsociety-node-07F',
+                        user: 'elliot',
+                    };
+                    // Add welcome for new tabs
+                    terminals[tabId].output.push(
+                        '<span class="terminal-output">[New terminal session] — fsociety_workstation</span>'
+                    );
+                }
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                const tabEl = document.querySelector('[data-tab="' + tabId + '"]');
+                if (tabEl) tabEl.classList.add('active');
+                renderAllOutput();
+                terminalContainer.scrollTop = terminalContainer.scrollHeight;
+                setTimeout(() => {
+                    const inp = document.getElementById('terminal-input');
+                    if (inp) inp.focus();
+                }, 50);
+            }
+
+            tabBar.addEventListener('click', function(e) {
+                const tab = e.target.closest('.tab');
+                if (tab) {
+                    const tabId = tab.getAttribute('data-tab');
+                    if (tabId) switchTab(tabId);
+                }
+                if (e.target.classList.contains('close-tab')) {
+                    e.stopPropagation();
+                    const tabEl = e.target.closest('.tab');
+                    const tabId = tabEl.getAttribute('data-tab');
+                    const tabKeys = Object.keys(terminals);
+                    if (tabKeys.length <= 1) return; // Keep at least one
+                    delete terminals[tabId];
+                    tabEl.remove();
+                    if (activeTabId === tabId) {
+                        const remaining = Object.keys(terminals)[0];
+                        if (remaining) switchTab(remaining);
+                    }
+                }
+            });
+
+            addTabBtn.addEventListener('click', function() {
+                const newId = String(tabCounter++);
+                terminals[newId] = {
+                    output: [],
+                    history: [],
+                    cwd: '/home/elliot',
+                    hostname: 'fsociety-node-07F',
+                    user: 'elliot',
+                };
+                terminals[newId].output.push(
+                    '<span class="terminal-output">[New terminal session] — fsociety_workstation</span>'
+                );
+                const newTab = document.createElement('div');
+                newTab.className = 'tab';
+                newTab.setAttribute('data-tab', newId);
+                newTab.innerHTML = 'term_' + newId + ' <span class="close-tab">×</span>';
+                tabBar.insertBefore(newTab, addTabBtn);
+                switchTab(newId);
+            });
+
+            // ============ REALTIME LOGS SIMULATION ============
+            const logTemplates = [
+                { text: '[OK] sshd: accepted key from 10.0.0.5', cls: 'info' },
+                { text: '[OK] cron: daily backup completed', cls: 'info' },
+                { text: '[WARN] netstat: unusual traffic on port 8080', cls: 'warn' },
+                { text: '[OK] tor: circuit established', cls: 'info' },
+                { text: '[ALERT] iptables: blocked incoming from 192.168.1.99', cls: 'alert' },
+                { text: '[OK] systemd: service watchdog reset', cls: 'info' },
+                { text: '[WARN] disk usage at 47% — monitoring', cls: 'warn' },
+                { text: '[OK] gpg: key refreshed from keyserver', cls: 'info' },
+            ];
+            let logCounter = 0;
+
+            function addRealtimeLog() {
+                const template = logTemplates[Math.floor(Math.random() * logTemplates.length)];
+                const entry = document.createElement('div');
+                entry.className = 'log-entry ' + template.cls;
+                entry.textContent = '[' + new Date().toLocaleTimeString() + '] ' + template.text;
+                realtimeLogs.appendChild(entry);
+                logCounter++;
+                if (realtimeLogs.children.length > 30) {
+                    realtimeLogs.removeChild(realtimeLogs.firstChild);
+                }
+                realtimeLogs.scrollTop = realtimeLogs.scrollHeight;
+            }
+            setInterval(addRealtimeLog, 4000 + Math.random() * 6000);
+            // Add initial logs
+            for (let i = 0; i < 5; i++) setTimeout(addRealtimeLog, i * 800);
+
+            // ============ SYSTEM STATS UPDATE ============
+            function updateSystemStats() {
+                const cpuVal = Math.floor(Math.random() * 30) + 10;
+                const memUsed = (Math.random() * 1.5 + 0.8).toFixed(1);
+                const netIn = (Math.random() * 2 + 0.3).toFixed(1);
+                const netOut = (Math.random() * 1.5 + 0.2).toFixed(1);
+                const load1 = (Math.random() * 0.6 + 0.1).toFixed(2);
+                const load5 = (Math.random() * 0.5 + 0.1).toFixed(2);
+                const load15 = (Math.random() * 0.4 + 0.1).toFixed(2);
+
+                const cpuEl = document.getElementById('sys-cpu');
+                const memEl = document.getElementById('sys-mem');
+                const netInEl = document.getElementById('sys-net-in');
+                const netOutEl = document.getElementById('sys-net-out');
+                const loadEl = document.getElementById('sys-load');
+
+                if (cpuEl) cpuEl.textContent = cpuVal + '%';
+                if (memEl) memEl.textContent = memUsed + 'G / 3.8G';
+                if (netInEl) netInEl.textContent = netIn + ' MB/s';
+                if (netOutEl) netOutEl.textContent = netOut + ' MB/s';
+                if (loadEl) loadEl.textContent = load1 + ' ' + load5 + ' ' + load15;
+            }
+            setInterval(updateSystemStats, 3000);
+
+            // ============ CPU MINI GRAPH ============
+            const cpuHistory = [];
+            for (let i = 0; i < 60; i++) cpuHistory.push(Math.floor(Math.random() * 30) + 10);
+
+            function drawCPUGraph() {
+                if (!cpuCanvas) return;
+                const container = cpuGraphContainer;
+                if (!container) return;
+                const rect = container.getBoundingClientRect();
+                cpuCanvas.width = rect.width;
+                cpuCanvas.height = rect.height || 40;
+                const ctx = cpuCanvas.getContext('2d');
+                const w = cpuCanvas.width;
+                const h = cpuCanvas.height;
+
+                ctx.clearRect(0, 0, w, h);
+                ctx.fillStyle = '#0a0a0a';
+                ctx.fillRect(0, 0, w, h);
+
+                // Update history
+                cpuHistory.push(Math.floor(Math.random() * 30) + 10);
+                if (cpuHistory.length > 60) cpuHistory.shift();
+
+                // Draw line
+                ctx.strokeStyle = '#1a7a1a';
+                ctx.lineWidth = 1.5;
+                ctx.shadowColor = '#33ff33';
+                ctx.shadowBlur = 2;
+                ctx.beginPath();
+                const step = w / (cpuHistory.length - 1);
+                cpuHistory.forEach((val, i) => {
+                    const x = i * step;
+                    const y = h - (val / 100) * h;
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+
+                // Fill
+                ctx.fillStyle = 'rgba(26,122,26,0.08)';
+                ctx.lineTo(w, h);
+                ctx.lineTo(0, h);
+                ctx.closePath();
+                ctx.fill();
+            }
+            setInterval(() => {
+                cpuHistory.push(Math.floor(Math.random() * 30) + 10);
+                if (cpuHistory.length > 60) cpuHistory.shift();
+                drawCPUGraph();
+            }, 2000);
+            setTimeout(drawCPUGraph, 500);
+            window.addEventListener('resize', drawCPUGraph);
+
+            // ============ CLOCK UPDATE ============
+            function updateClock() {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString('en-US', { hour12: false });
+                if (statusClock) statusClock.textContent = timeStr + ' UTC';
+            }
+            setInterval(updateClock, 1000);
+            updateClock();
+
+            // ============ UPTIME UPDATE ============
+            let uptimeSeconds = 127 * 3600 + 33 * 60 + 42;
+            function updateUptime() {
+                uptimeSeconds += 3;
+                const h = Math.floor(uptimeSeconds / 3600);
+                const m = Math.floor((uptimeSeconds % 3600) / 60);
+                const s = uptimeSeconds % 60;
+                const uptimeEl = document.getElementById('sys-uptime');
+                if (uptimeEl)
+                    uptimeEl.textContent =
+                    String(h).padStart(3, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2,
+                        '0');
+            }
+            setInterval(updateUptime, 3000);
+
+            // ============ GLITCH EFFECT ============
+            function triggerGlitch() {
+                document.body.classList.add('glitch-flash');
+                setTimeout(() => document.body.classList.remove('glitch-flash'), 200);
+            }
+            setInterval(() => {
+                if (Math.random() < 0.15) triggerGlitch();
+            }, 8000);
+
+            // ============ KEYBOARD CLICK AMBIENCE (subtle visual feedback) ============
+            document.addEventListener('keydown', function(e) {
+                if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') {
+                    // Subtle terminal flicker on type
+                    const container = document.getElementById('terminal-container');
+                    if (container && Math.random() < 0.3) {
+                        container.style.boxShadow = 'inset 0 0 2px rgba(51,255,51,0.03)';
+                        setTimeout(() => {
+                            container.style.boxShadow = '';
+                        }, 50);
+                    }
+                }
+            });
+
+            // ============ INITIAL FOCUS HANDLING ============
+            document.addEventListener('click', function(e) {
+                const inp = document.getElementById('terminal-input');
+                if (inp && !e.target.closest('#terminal-input') && e.target.closest('#terminal-container')) {
+                    inp.focus();
+                }
+            });
+
+            // ============ RESPONSIVE RESIZE HANDLER ============
+            window.addEventListener('resize', () => {
+                drawCPUGraph();
+                const inp = document.getElementById('terminal-input');
+                if (inp && document.activeElement === inp) {
+                    // Keep focus
+                }
+            });
+
+            // ============ INITIAL SETUP COMPLETE ============
+            console.log('%c[ fsociety_workstation ]%c Initialized — All systems nominal',
+                'color:#33ff33;font-weight:bold;', 'color:#888;');
+            console.log('%c[ NODE ]%c fsociety-node-07F | Session: ELLIOT_ALDERSON',
+                'color:#33ff33;', 'color:#888;');
+            console.log('%c[ STATUS ]%c SIMULATION ONLY — Educational visualization',
+                'color:#ccaa33;', 'color:#888;');
+            console.log('%c[ AUTHOR ]%c SPY-E & 123Tool',
+                'color:#33ff33;', 'color:#888;');
+
+        })();
+    </script>
+</body>
+  </html>
